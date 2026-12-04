@@ -86,7 +86,7 @@ html, body {
   outline-offset: 2px;
 }
 
-#date-line { font-size: 13px; letter-spacing: 0.02em; }
+#date-line { font-size: 14px; letter-spacing: 0.02em; margin-top: 10px; }
 
 /* ---------- mail quick-access ---------- */
 .mail-bar {
