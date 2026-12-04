@@ -2,6 +2,8 @@ const STORAGE_KEY = "devtabSettings";
 const PHOTO_CACHE_KEY = "devtabPhotoCache";
 const PHOTO_POOL_SIZE = 10;
 const PHOTO_POOL_TTL_MS = 60 * 60 * 1000; // refresh the pool at most once an hour
+const GITHUB_CACHE_KEY = "devtabGithubCache";
+const GITHUB_TTL_MS = 30 * 60 * 1000;
 
 const defaultSettings = {
   name: "",
@@ -241,38 +243,62 @@ function applyBackground(photo) {
 // ---------------------------------------------------------------
 // github contribution heatmap
 // ---------------------------------------------------------------
+function getGithubCache() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get([GITHUB_CACHE_KEY], (res) => {
+      resolve(res[GITHUB_CACHE_KEY] || null);
+    });
+  });
+}
+
+function drawGithub(user, days) {
+  const grid = document.getElementById("gh-grid");
+  grid.innerHTML = "";
+  days.forEach((d) => {
+    const cell = document.createElement("div");
+    cell.className = "gh-cell";
+    cell.dataset.level = d.level;
+    cell.title = `${d.count} contributions on ${d.date}`;
+    grid.appendChild(cell);
+  });
+
+  document.getElementById("gh-username-label").textContent = `@${user}`;
+  const total = days.reduce((sum, d) => sum + d.count, 0);
+  document.getElementById("gh-total").textContent = `${total} in the last year`;
+
+  document.getElementById("gh-card").hidden = false;
+  requestAnimationFrame(() => {
+    const wrap = document.getElementById("gh-grid-wrap");
+    wrap.scrollLeft = wrap.scrollWidth;
+  });
+}
+
+// Draws the saved heatmap first, then updates it if the copy is old.
 async function renderGithub() {
   const card = document.getElementById("gh-card");
-  if (!settings.github) { card.hidden = true; return; }
+  const user = settings.github;
+  if (!user) { card.hidden = true; return; }
+
+  const cache = await getGithubCache();
+  const saved = cache?.user === user ? cache : null;
+  if (saved) {
+    drawGithub(user, saved.days);
+    if (Date.now() - saved.fetchedAt < GITHUB_TTL_MS) return;
+  } else {
+    card.hidden = true;
+  }
 
   try {
-    const res = await fetch(`https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(settings.github)}?y=last`);
+    const res = await fetch(`https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(user)}?y=last`);
     if (!res.ok) throw new Error(`GitHub API error ${res.status}`);
     const data = await res.json();
     const days = data.contributions || [];
+    if (settings.github !== user) return; // username changed while loading
 
-    const grid = document.getElementById("gh-grid");
-    grid.innerHTML = "";
-    days.forEach((d) => {
-      const cell = document.createElement("div");
-      cell.className = "gh-cell";
-      cell.dataset.level = d.level;
-      cell.title = `${d.count} contributions on ${d.date}`;
-      grid.appendChild(cell);
-    });
-
-    document.getElementById("gh-username-label").textContent = `@${settings.github}`;
-    const total = days.reduce((sum, d) => sum + d.count, 0);
-    document.getElementById("gh-total").textContent = `${total} in the last year`;
-
-    card.hidden = false;
-    requestAnimationFrame(() => {
-      const wrap = document.getElementById("gh-grid-wrap");
-      wrap.scrollLeft = wrap.scrollWidth;
-    });
+    drawGithub(user, days);
+    chrome.storage.local.set({ [GITHUB_CACHE_KEY]: { user, days, fetchedAt: Date.now() } });
   } catch (err) {
     console.error("DevTab: github fetch failed", err);
-    card.hidden = true;
   }
 }
 
