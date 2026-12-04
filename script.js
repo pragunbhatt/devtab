@@ -142,54 +142,95 @@ async function fetchPhotoPool() {
   }));
 }
 
-async function pickBackground() {
+async function refreshPhotoPool() {
+  const query = settings.query;
+  const photos = await fetchPhotoPool();
+  const cache = { photos, query, fetchedAt: Date.now(), lastIndex: -1 };
+  await setPhotoCache(cache);
+  return cache;
+}
+
+function showPlainBackground() {
+  const layer = document.getElementById("bg-layer");
+  layer.style.backgroundImage = "radial-gradient(circle at 30% 20%, #1c1f1a, #0b0e0c 70%)";
+  layer.classList.add("loaded");
+  document.getElementById("photo-credit").hidden = true;
+}
+
+// Shows a saved photo straight away and refreshes an old pool in the background
+// for the next tab. waitForFresh is for settings changes, where the new photos
+// should appear now.
+async function pickBackground({ waitForFresh = false } = {}) {
   if (!settings.unsplashKey) {
-    document.getElementById("bg-layer").style.background =
-      "radial-gradient(circle at 30% 20%, #1c1f1a, #0b0e0c 70%)";
-    document.getElementById("bg-layer").classList.add("loaded");
+    showPlainBackground();
     return;
   }
 
   let cache = await getPhotoCache();
-  const stale = !cache || (Date.now() - cache.fetchedAt) > PHOTO_POOL_TTL_MS || !cache.photos?.length;
+  const hasPhotos = Boolean(cache?.photos?.length);
+  let stale = !hasPhotos
+    || cache.query !== settings.query
+    || (Date.now() - cache.fetchedAt) > PHOTO_POOL_TTL_MS;
 
-  try {
-    if (stale) {
-      const photos = await fetchPhotoPool();
-      cache = { photos, fetchedAt: Date.now(), lastIndex: -1 };
-      await setPhotoCache(cache);
+  if (waitForFresh || !hasPhotos) {
+    try {
+      cache = await refreshPhotoPool();
+      stale = false;
+    } catch (err) {
+      console.error("DevTab: wallpaper refresh failed", err);
+      if (!hasPhotos) {
+        showPlainBackground();
+        return;
+      }
     }
+  }
 
-    let idx = Math.floor(Math.random() * cache.photos.length);
-    if (cache.photos.length > 1 && idx === cache.lastIndex) {
-      idx = (idx + 1) % cache.photos.length;
-    }
-    const photo = cache.photos[idx];
-    cache.lastIndex = idx;
-    await setPhotoCache(cache);
+  let idx = Math.floor(Math.random() * cache.photos.length);
+  if (cache.photos.length > 1 && idx === cache.lastIndex) {
+    idx = (idx + 1) % cache.photos.length;
+  }
+  const photo = cache.photos[idx];
+  applyBackground(photo);
 
-    applyBackground(photo);
+  // Unsplash asks for a download_location ping when a photo is used. Once per
+  // photo is enough; pinging on every tab burns through the hourly limit.
+  const needsPing = !photo.pinged;
+  photo.pinged = true;
+  cache.lastIndex = idx;
+  await setPhotoCache(cache);
 
-    // Unsplash API guidelines require pinging download_location when a photo is displayed
+  if (needsPing) {
     fetch(photo.downloadLocation, {
       headers: { Authorization: `Client-ID ${settings.unsplashKey}` }
     }).catch(() => {});
-  } catch (err) {
-    console.error("DevTab: background fetch failed", err);
-    document.getElementById("bg-layer").style.background =
-      "radial-gradient(circle at 30% 20%, #1c1f1a, #0b0e0c 70%)";
-    document.getElementById("bg-layer").classList.add("loaded");
   }
+
+  if (stale && !waitForFresh) {
+    refreshPhotoPool().catch((err) => console.error("DevTab: wallpaper refresh failed", err));
+  }
+}
+
+// Ask Unsplash for a screen-sized copy instead of the multi-megabyte original.
+function screenSizedUrl(fullUrl) {
+  const url = new URL(fullUrl);
+  url.searchParams.delete("fm");
+  url.searchParams.set("auto", "format");
+  url.searchParams.set("fit", "max");
+  url.searchParams.set("q", "75");
+  url.searchParams.set("w", Math.ceil(screen.width * devicePixelRatio));
+  return url.href;
 }
 
 function applyBackground(photo) {
   const layer = document.getElementById("bg-layer");
+  const src = screenSizedUrl(photo.url);
   const img = new Image();
   img.onload = () => {
-    layer.style.backgroundImage = `url(${photo.url})`;
+    layer.style.backgroundImage = `url("${src}")`;
     layer.classList.add("loaded");
   };
-  img.src = photo.url;
+  img.onerror = showPlainBackground;
+  img.src = src;
 
   const credit = document.getElementById("photo-credit");
   credit.textContent = `photo by ${photo.photographer} on unsplash`;
@@ -378,7 +419,9 @@ async function handleSave() {
   const newKey = document.getElementById("input-unsplash").value.trim();
   const keyChanged = newKey !== settings.unsplashKey;
   settings.unsplashKey = newKey;
-  settings.query = document.getElementById("input-query").value.trim() || defaultSettings.query;
+  const newQuery = document.getElementById("input-query").value.trim() || defaultSettings.query;
+  const queryChanged = newQuery !== settings.query;
+  settings.query = newQuery;
   settings.syncBookmarks = document.getElementById("input-sync-bookmarks").checked;
 
   await saveSettings(settings);
@@ -387,9 +430,8 @@ async function handleSave() {
   await renderDock();
   renderGithub();
 
-  if (keyChanged) {
-    await setPhotoCache(null); // force a fresh pool with the new key
-    pickBackground();
+  if (keyChanged || queryChanged) {
+    pickBackground({ waitForFresh: true });
   }
 }
 
