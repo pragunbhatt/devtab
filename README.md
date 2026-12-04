@@ -8,14 +8,14 @@ A new tab page that puts your bookmarks in a glass dock, next to a clock and you
 
 ## Install
 
-1. Download this repository with **Code > Download ZIP** and unzip it somewhere you'll keep it. The browser loads DevTab from that folder.
+1. Download [devtab.zip](https://github.com/pragunbhatt/devtab/releases/latest/download/devtab.zip) and unzip it somewhere you'll keep it. The browser loads DevTab from that folder.
 2. Open `chrome://extensions` (or `brave://extensions`, `edge://extensions`).
 3. Turn on **Developer mode**.
-4. Click **Load unpacked** and choose the unzipped folder.
+4. Click **Load unpacked** and choose the unzipped `devtab` folder.
 
 Open a new tab and DevTab asks for your name and GitHub username. Both are optional.
 
-To update, replace the files in the folder and click the reload icon on DevTab's card in the extensions page.
+To update, download the [latest release](https://github.com/pragunbhatt/devtab/releases/latest), replace the files in the folder and click the reload icon on DevTab's card in the extensions page.
 
 ## The dock
 
