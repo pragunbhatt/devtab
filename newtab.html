@@ -111,7 +111,7 @@
             <span>sync ~/sites with my bookmarks bar</span>
           </label>
           <p id="sync-note" class="hint-note mono dim" hidden>
-            pulling live from your browser's Bookmarks Bar — showing up to 9. add/remove bookmarks there to update this.
+            pulling live from your browser's Bookmarks Bar — showing the first 9, with the rest under "more". add/remove bookmarks there to update this.
           </p>
           <div id="manual-links-block">
             <div id="link-list" class="link-list"></div>
@@ -125,6 +125,20 @@
 
         <button id="save-settings" class="btn-primary mono">save_</button>
       </div>
+    </div>
+  </div>
+
+  <!-- all bookmarks -->
+  <div id="bookmarks-backdrop" class="modal-backdrop" hidden>
+    <div class="modal modal-wide mono" role="dialog" aria-label="All bookmarks">
+      <div class="modal-head">
+        <span class="accent">&gt; bookmarks</span>
+        <button id="bookmarks-close" class="icon-btn" aria-label="Close">&times;</button>
+      </div>
+      <div class="field">
+        <input id="bookmark-search" type="text" placeholder="search, enter opens the first match" aria-label="Search bookmarks" autocomplete="off" spellcheck="false" />
+      </div>
+      <div id="bookmark-list" class="bookmark-list"></div>
     </div>
   </div>
 

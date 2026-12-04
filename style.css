@@ -330,6 +330,40 @@ html, body {
   .dock-add:hover, .dock-add:active { transform: none; }
 }
 
+/* bookmarks row: room for video thumbnails, and the 1-9 key on hover */
+#dock .dock-item { width: 78px; }
+#dock .dock-item img { margin: 8px 0; }
+#dock .dock-item img.thumb { width: 64px; height: 36px; margin: 0; object-fit: cover; }
+#dock .dock-label { max-width: 72px; }
+#dock .dock-item::after {
+  content: attr(data-key);
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--amber);
+  font-size: 10px;
+  line-height: 15px;
+  opacity: 0;
+}
+#dock:hover .dock-item::after { opacity: 1; }
+
+.dock-more {
+  align-self: stretch;
+  flex-shrink: 0;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--amber);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dock-more:hover { background: rgba(232, 162, 61, 0.12); }
+
 /* larger variant used for the AI tools row */
 .dock-lg {
   gap: 14px;
@@ -519,6 +553,67 @@ html, body {
   cursor: pointer;
 }
 .btn-primary:hover { background: #f2ae4c; }
+
+/* ---------- all bookmarks panel ---------- */
+.modal-wide {
+  width: 820px;
+  height: 78vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: rgba(10, 11, 10, 0.94);
+}
+.bookmark-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--glass-border) transparent;
+}
+.bookmark-folder {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--amber);
+}
+.bookmark-folder:first-child { margin-top: 0; }
+.bookmark-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 4px 12px;
+}
+.bookmark-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 8px;
+  color: var(--paper);
+  text-decoration: none;
+}
+.bookmark-item:hover { background: rgba(245, 243, 238, 0.08); }
+.bookmark-item:focus-visible { outline-offset: -2px; }
+.bookmark-icon {
+  flex: 0 0 64px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.bookmark-icon img { width: 20px; height: 20px; border-radius: 4px; }
+.bookmark-icon img.thumb { width: 64px; height: 36px; object-fit: cover; }
+.bookmark-text { min-width: 0; }
+.bookmark-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.bookmark-host { font-size: 11px; color: var(--paper-dim); }
 
 /* ---------- small screens ---------- */
 @media (max-width: 640px) {

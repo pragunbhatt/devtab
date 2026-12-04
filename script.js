@@ -305,20 +305,80 @@ async function renderGithub() {
 // ---------------------------------------------------------------
 // quick access dock
 // ---------------------------------------------------------------
+const DOCK_SIZE = 9;
+
+// The browser's own saved icon, so bookmarked sites aren't sent to an icon service.
 function faviconFor(url) {
+  const icon = new URL(chrome.runtime.getURL("/_favicon/"));
+  icon.searchParams.set("pageUrl", url);
+  icon.searchParams.set("size", "64");
+  return icon.href;
+}
+
+function youtubeId(link) {
   try {
-    const domain = new URL(url).hostname;
-    return `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+    const url = new URL(link);
+    const host = url.hostname.replace(/^(www|m|music)\./, "");
+    let id = null;
+    if (host === "youtu.be") id = url.pathname.slice(1);
+    if (host === "youtube.com") {
+      id = url.searchParams.get("v") || url.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1];
+    }
+    return /^[\w-]{11}$/.test(id || "") ? id : null;
   } catch {
-    return "";
+    return null;
   }
+}
+
+function createLinkIcon(link) {
+  const img = document.createElement("img");
+  img.alt = "";
+  img.loading = "lazy";
+
+  const useFavicon = () => {
+    img.onload = img.onerror = null;
+    img.classList.remove("thumb");
+    img.src = link.icon || faviconFor(link.url);
+  };
+
+  const videoId = youtubeId(link.url);
+  if (!videoId) {
+    useFavicon();
+    return img;
+  }
+
+  img.classList.add("thumb");
+  img.referrerPolicy = "no-referrer";
+  img.onerror = useFavicon;
+  // deleted videos return a small 120px grey placeholder instead of an error
+  img.onload = () => { if (img.naturalWidth <= 120) useFavicon(); };
+  img.src = `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+  return img;
+}
+
+function createLink(link, className) {
+  const a = document.createElement("a");
+  a.className = className;
+  a.href = link.url;
+  a.title = link.name;
+  // pages can't link to brave:// or file:// addresses directly, but the tabs API can
+  if (!/^https?:/i.test(link.url)) {
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      chrome.tabs.update({ url: link.url });
+    });
+  }
+  return a;
 }
 
 const AI_LINKS = [
   { name: "Gemini", url: "https://gemini.google.com" },
   { name: "Claude", url: "https://claude.ai" },
   { name: "ChatGPT", url: "https://chat.openai.com" }
-];
+].map((link) => ({
+  ...link,
+  icon: `https://www.google.com/s2/favicons?domain=${new URL(link.url).hostname}&sz=64`
+}));
 
 // ---------------------------------------------------------------
 // bookmarks bar sync
@@ -335,37 +395,42 @@ function findBookmarksBarFolder(rootChildren) {
   return rootChildren.find((n) => Array.isArray(n.children)) || null;
 }
 
-function getBookmarksBarLinks() {
-  return new Promise((resolve) => {
-    if (!chrome.bookmarks) { resolve([]); return; }
-    chrome.bookmarks.getTree((tree) => {
-      const root = tree[0];
-      const bar = findBookmarksBarFolder(root.children);
-      const links = (bar?.children || [])
-        .filter((n) => n.url)
-        .map((n) => ({ name: n.title || n.url, url: n.url }));
-      resolve(links);
-    });
-  });
+// Bookmarklets (javascript: links) can't run from an extension page.
+function bookmarkLinks(folder) {
+  return (folder?.children || [])
+    .filter((n) => n.url && !/^javascript:/i.test(n.url))
+    .map((n) => ({ name: n.title || n.url, url: n.url }));
+}
+
+// Every folder that has links in it, bookmarks bar first:
+// [{ title: "Bookmarks / College", links: [...] }, ...]
+function collectFolders(folder, path = []) {
+  const here = [...path, folder.title || "untitled"];
+  const links = bookmarkLinks(folder);
+  const nested = (folder.children || [])
+    .filter((n) => n.children)
+    .flatMap((n) => collectFolders(n, here));
+  return links.length ? [{ title: here.join(" / "), links }, ...nested] : nested;
+}
+
+async function getBookmarks() {
+  if (!chrome.bookmarks) return { bar: [], folders: [] };
+  const [root] = await chrome.bookmarks.getTree();
+  const bar = findBookmarksBarFolder(root.children);
+  const ordered = [bar, ...(root.children || []).filter((n) => n !== bar)].filter(Boolean);
+  return { bar: bookmarkLinks(bar), folders: ordered.flatMap((n) => collectFolders(n)) };
 }
 
 function renderLinksRow(container, links) {
   container.innerHTML = "";
   links.forEach((link) => {
-    const a = document.createElement("a");
-    a.className = "dock-item";
-    a.href = link.url;
-    a.title = link.name;
-
-    const img = document.createElement("img");
-    img.src = faviconFor(link.url);
-    img.alt = "";
+    const a = createLink(link, "dock-item");
 
     const label = document.createElement("span");
     label.className = "dock-label";
     label.textContent = link.name;
 
-    a.append(img, label);
+    a.append(createLinkIcon(link), label);
     container.appendChild(a);
   });
 }
@@ -374,12 +439,18 @@ async function renderDock() {
   const dock = document.getElementById("dock");
 
   let links = settings.links;
+  let folders = [];
   if (settings.syncBookmarks) {
-    const bookmarked = await getBookmarksBarLinks();
-    links = bookmarked.length ? bookmarked : settings.links;
+    const bookmarks = await getBookmarks();
+    folders = bookmarks.folders;
+    if (bookmarks.bar.length) links = bookmarks.bar;
   }
 
-  renderLinksRow(dock, links.slice(0, 9));
+  const shown = links.slice(0, DOCK_SIZE);
+  renderLinksRow(dock, shown);
+  dock.querySelectorAll(".dock-item").forEach((item, i) => {
+    item.dataset.key = i + 1;
+  });
 
   if (!settings.syncBookmarks) {
     const addBtn = document.createElement("button");
@@ -388,7 +459,107 @@ async function renderDock() {
     addBtn.textContent = "+";
     addBtn.addEventListener("click", openModal);
     dock.appendChild(addBtn);
+    return;
   }
+
+  const total = folders.reduce((sum, f) => sum + f.links.length, 0);
+  const hiddenCount = links === settings.links ? total : total - shown.length;
+  if (hiddenCount > 0) {
+    const moreBtn = document.createElement("button");
+    moreBtn.className = "dock-more mono";
+    moreBtn.title = "Show all bookmarks";
+    moreBtn.textContent = `+${hiddenCount} more`;
+    moreBtn.addEventListener("click", () => openBookmarks(folders));
+    dock.appendChild(moreBtn);
+  }
+}
+
+// ---------------------------------------------------------------
+// all bookmarks panel
+// ---------------------------------------------------------------
+let panelFolders = [];
+
+function openBookmarks(folders) {
+  panelFolders = folders;
+  const search = document.getElementById("bookmark-search");
+  search.value = "";
+  renderBookmarkPanel();
+  document.getElementById("bookmarks-backdrop").hidden = false;
+  search.focus();
+}
+
+function closeBookmarks() {
+  document.getElementById("bookmarks-backdrop").hidden = true;
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+function renderBookmarkPanel() {
+  const list = document.getElementById("bookmark-list");
+  const words = document.getElementById("bookmark-search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  list.innerHTML = "";
+
+  panelFolders.forEach((folder) => {
+    const matches = folder.links.filter((link) => {
+      const text = `${link.name} ${link.url} ${folder.title}`.toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+    if (!matches.length) return;
+
+    const heading = document.createElement("h2");
+    heading.className = "bookmark-folder";
+    heading.textContent = folder.title.toLowerCase();
+
+    const grid = document.createElement("div");
+    grid.className = "bookmark-grid";
+    matches.forEach((link) => {
+      const a = createLink(link, "bookmark-item");
+
+      const icon = document.createElement("span");
+      icon.className = "bookmark-icon";
+      icon.appendChild(createLinkIcon(link));
+
+      const name = document.createElement("span");
+      name.className = "bookmark-name";
+      name.textContent = link.name;
+      const host = document.createElement("span");
+      host.className = "bookmark-host";
+      host.textContent = hostOf(link.url);
+      const text = document.createElement("span");
+      text.className = "bookmark-text";
+      text.append(name, host);
+
+      a.append(icon, text);
+      grid.appendChild(a);
+    });
+
+    list.append(heading, grid);
+  });
+
+  if (!list.children.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint-note";
+    empty.textContent = "no bookmarks match that search.";
+    list.appendChild(empty);
+  }
+}
+
+function initBookmarkPanel() {
+  const search = document.getElementById("bookmark-search");
+  search.addEventListener("input", renderBookmarkPanel);
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) document.querySelector(".bookmark-item")?.click();
+  });
+  document.getElementById("bookmarks-close").addEventListener("click", closeBookmarks);
+  document.getElementById("bookmarks-backdrop").addEventListener("click", (e) => {
+    if (e.target.id === "bookmarks-backdrop") closeBookmarks();
+  });
 }
 
 function renderAiDock() {
@@ -479,12 +650,22 @@ function handleAddLink() {
 }
 
 // ---------------------------------------------------------------
-// modal escape-to-close
+// keyboard: escape closes panels, 1-9 opens a dock site
 // ---------------------------------------------------------------
-function initEscToClose() {
+function initKeyboard() {
   document.addEventListener("keydown", (e) => {
-    const modalOpen = !document.getElementById("modal-backdrop").hidden;
-    if (e.key === "Escape" && modalOpen) closeModal();
+    const panelOpen = document.querySelector(".modal-backdrop:not([hidden])");
+    if (panelOpen) {
+      if (e.key === "Escape") {
+        closeModal();
+        closeBookmarks();
+      }
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (/^[1-9]$/.test(e.key)) {
+      document.querySelector(`#dock [data-key="${e.key}"]`)?.click();
+    }
   });
 }
 
@@ -502,7 +683,8 @@ async function init() {
   renderAiDock();
   renderGithub();
   pickBackground();
-  initEscToClose();
+  initKeyboard();
+  initBookmarkPanel();
 
   document.getElementById("settings-btn").addEventListener("click", openModal);
   document.getElementById("modal-close").addEventListener("click", closeModal);

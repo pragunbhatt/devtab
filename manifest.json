@@ -6,7 +6,7 @@
   "chrome_url_overrides": {
     "newtab": "newtab.html"
   },
-  "permissions": ["storage", "bookmarks"],
+  "permissions": ["storage", "bookmarks", "favicon"],
   "host_permissions": [
     "https://api.unsplash.com/*",
     "https://github-contributions-api.jogruber.de/*",
