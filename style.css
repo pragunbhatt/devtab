@@ -48,10 +48,6 @@ html, body {
   height: 100%;
   object-fit: cover;
   z-index: 0;
-  /* pushed right so the clock stays readable, and warmed so dimming does not turn the gold green */
-  filter: brightness(0.8) saturate(1.5) hue-rotate(-14deg);
-  transform: scale(1.35);
-  transform-origin: 0 50%;
 }
 
 #scrim {

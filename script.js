@@ -11,7 +11,7 @@ const defaultSettings = {
   unsplashKey: "",
   query: "minimal, dark, texture",
   background: "animation",
-  syncBookmarks: false,
+  syncBookmarks: true,
   links: [
     { name: "GitHub", url: "https://github.com" },
     { name: "Gmail", url: "https://mail.google.com" },
@@ -164,13 +164,21 @@ function showBackground(options) {
 
   document.getElementById("photo-credit").hidden = true;
   video.hidden = false;
-  // background.mp4 isn't in git, so a fresh copy of the extension may not have it
-  video.onerror = () => {
-    video.hidden = true;
-    pickBackground(options);
+
+  // your own background.mp4 wins over the one that comes with DevTab
+  const sources = ["background.mp4", "assets/contours.mp4"];
+  const playNext = () => {
+    const src = sources.shift();
+    if (!src) {
+      video.hidden = true;
+      pickBackground(options);
+      return;
+    }
+    video.src = src;
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) video.play().catch(() => {});
   };
-  video.src = "background.mp4";
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) video.play().catch(() => {});
+  video.onerror = playNext;
+  playNext();
 }
 
 function showPlainBackground() {
@@ -777,7 +785,9 @@ function renderLinkList() {
   settings.links.forEach((link, i) => {
     const row = document.createElement("div");
     row.className = "link-row";
-    row.innerHTML = `<span>${link.name} — ${link.url}</span>`;
+    const label = document.createElement("span");
+    label.textContent = `${link.name} (${hostOf(link.url)})`;
+    row.appendChild(label);
     const btn = document.createElement("button");
     btn.className = "remove-link";
     btn.textContent = "\u2715";
@@ -901,8 +911,10 @@ async function init() {
   document.getElementById("add-link-btn").addEventListener("click", handleAddLink);
   document.getElementById("input-sync-bookmarks").addEventListener("change", updateSyncVisibility);
 
-  // first run: no name set yet, prompt for setup
-  if (!settings.name && !settings.unsplashKey) {
+  // ask for a name once, on the first new tab
+  if (!settings.name && !settings.seenSetup) {
+    settings.seenSetup = true;
+    saveSettings(settings);
     openModal();
   }
 }

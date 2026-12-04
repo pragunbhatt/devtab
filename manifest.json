@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "DevTab — New Tab for Coders",
+  "name": "DevTab",
   "version": "1.0.0",
-  "description": "A minimal, terminal-inspired new tab page: rotating Unsplash wallpapers, a clock, your GitHub contribution graph, and a keyboard-driven quick-access dock.",
+  "description": "A new tab page with your bookmarks in a glass dock, your GitHub activity, and a clock.",
   "chrome_url_overrides": {
     "newtab": "newtab.html"
   },
