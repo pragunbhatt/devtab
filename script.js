@@ -314,12 +314,102 @@ function faviconFor(url) {
   }
 }
 
+const ICON_CACHE_KEY = "devtabDarkIcons";
+const ICON_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const iconJobs = new Map(); // favicon url -> promise of its dark version
+const savedIcons = chrome.storage.local.get(ICON_CACHE_KEY).then((res) => res[ICON_CACHE_KEY] || {});
+let iconSaveTimer = null;
+
 function createLinkIcon(link) {
   const img = document.createElement("img");
   img.alt = "";
-  img.loading = "lazy";
-  img.src = faviconFor(link.url);
+  const src = faviconFor(link.url);
+  if (!iconJobs.has(src)) iconJobs.set(src, loadDarkIcon(src));
+  iconJobs.get(src).then(
+    (dark) => { img.src = dark; },
+    () => { img.src = src; } // can't be read, so show it as it is
+  );
   return img;
+}
+
+async function loadDarkIcon(src) {
+  const saved = await savedIcons;
+  if (saved[src] && Date.now() - saved[src].savedAt < ICON_TTL_MS) return saved[src].dark;
+
+  const res = await fetch(src);
+  if (!res.ok) throw new Error(`icon error ${res.status}`);
+  const dark = darkenIcon(await createImageBitmap(await res.blob()));
+
+  saved[src] = { dark, savedAt: Date.now() };
+  clearTimeout(iconSaveTimer);
+  iconSaveTimer = setTimeout(() => chrome.storage.local.set({ [ICON_CACHE_KEY]: saved }), 300);
+  return dark;
+}
+
+// Cuts away a white box behind the logo, then turns black logos white.
+// Colours are left alone, and so are icons that already fill their own tile.
+function darkenIcon(bitmap) {
+  const { width: w, height: h } = bitmap;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(bitmap, 0, 0);
+  const image = ctx.getImageData(0, 0, w, h);
+  const px = image.data;
+
+  const lowest = (i) => Math.min(px[i], px[i + 1], px[i + 2]);
+  const colour = (i) => Math.max(px[i], px[i + 1], px[i + 2]) - lowest(i);
+  const isWhite = (i) => px[i + 3] > 200 && lowest(i) > 225;
+
+  const edge = [];
+  for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) edge.push(y * w, y * w + w - 1);
+
+  if (edge.filter((p) => isWhite(p * 4)).length > edge.length / 2) {
+    const seen = new Uint8Array(w * h);
+    const queue = [...edge];
+    while (queue.length) {
+      const p = queue.pop();
+      if (seen[p]) continue;
+      seen[p] = 1;
+      const i = p * 4;
+      if (!isWhite(i)) {
+        // soft edge of the logo: take the white out of it
+        const white = lowest(i);
+        const alpha = 255 - white;
+        for (let c = 0; c < 3; c++) px[i + c] = alpha ? ((px[i + c] - white) * 255) / alpha : 0;
+        px[i + 3] = (px[i + 3] * alpha) / 255;
+        continue;
+      }
+      px[i + 3] = 0;
+      const x = p % w;
+      if (x > 0) queue.push(p - 1);
+      if (x < w - 1) queue.push(p + 1);
+      if (p >= w) queue.push(p - w);
+      if (p < w * (h - 1)) queue.push(p + w);
+    }
+  }
+
+  let filled = 0, black = 0, coloured = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 128) continue;
+    filled++;
+    if (colour(i) > 60) coloured++;
+    else if (px[i + 1] < 90) black++;
+  }
+
+  const fillsTile = filled > w * h * 0.85;
+  if (!fillsTile && black > filled * 0.3) {
+    const onlyBlack = coloured < filled * 0.05;
+    for (let i = 0; i < px.length; i += 4) {
+      if (colour(i) > 60 || (!onlyBlack && px[i + 1] > 128)) continue;
+      for (let c = 0; c < 3; c++) px[i + c] = 255 - px[i + c];
+    }
+  }
+
+  ctx.putImageData(image, 0, 0);
+  return canvas.toDataURL();
 }
 
 function createLink(link, className) {
@@ -380,48 +470,193 @@ async function getBookmarkFolders() {
 
 function createDockItem(link, index) {
   const a = createLink(link, "dock-item");
+  a.removeAttribute("title"); // the dock shows its own name tag
+  a.setAttribute("aria-label", link.name);
   if (index < 9) a.dataset.key = index + 1;
-
-  const label = document.createElement("span");
-  label.className = "dock-label";
-  label.textContent = link.name;
-
-  a.append(createLinkIcon(link), label);
+  a.appendChild(createLinkIcon(link));
   return a;
 }
 
-function createPlusButton(title, onClick) {
+function createPlusButton(label, onClick) {
   const btn = document.createElement("button");
-  btn.className = "dock-add";
-  btn.title = title;
-  btn.setAttribute("aria-label", title);
+  btn.className = "dock-item dock-add";
+  btn.setAttribute("aria-label", label);
   btn.textContent = "+";
   btn.addEventListener("click", onClick);
   return btn;
 }
 
 async function renderDock() {
-  const dock = document.getElementById("dock");
+  const row = document.getElementById("dock-items");
   const folders = settings.syncBookmarks ? await getBookmarkFolders() : [];
+  resetDockHover();
 
-  if (!folders.length) {
-    dock.replaceChildren(...settings.links.map(createDockItem));
-    if (!settings.syncBookmarks) dock.appendChild(createPlusButton("Add a site", openModal));
-    return;
+  if (folders.length) {
+    // add bookmarks until the dock is full, then make room for the + button
+    const links = folders.flatMap((f) => f.links);
+    const isFull = () => {
+      const last = row.lastElementChild;
+      return last && last.offsetLeft + last.offsetWidth > row.clientWidth;
+    };
+    row.replaceChildren();
+    for (let i = 0; i < links.length && !isFull(); i++) {
+      row.appendChild(createDockItem(links[i], i));
+    }
+    if (isFull()) {
+      const plus = createPlusButton("All bookmarks", () => openBookmarks(folders));
+      row.appendChild(plus);
+      while (isFull() && plus.previousElementSibling) plus.previousElementSibling.remove();
+    }
+  } else {
+    row.replaceChildren(...settings.links.map(createDockItem));
+    if (!settings.syncBookmarks) row.appendChild(createPlusButton("Add a site", openModal));
   }
 
-  // add bookmarks until the row is full, then make room for the + button
-  const links = folders.flatMap((f) => f.links);
-  const isFull = () => dock.scrollWidth > dock.clientWidth;
-  dock.replaceChildren();
-  for (let i = 0; i < links.length && !isFull(); i++) {
-    dock.appendChild(createDockItem(links[i], i));
+  drawGlassMap();
+}
+
+// ---------------------------------------------------------------
+// dock glass + magnification
+// ---------------------------------------------------------------
+const DOCK_ZOOM = 1.2;   // size of the icon right under the cursor
+const DOCK_REACH = 150;  // px either side of the cursor that still grows
+
+const dockHover = { x: 0, cursor: 0, over: false, item: null, amount: 0, frame: 0, last: 0 };
+
+// Red bends the backdrop sideways, blue up and down, mid grey leaves it alone.
+// Only the rim is coloured, so the middle of the dock stays clear.
+function drawGlassMap() {
+  const glass = document.getElementById("dock-glass");
+  const w = glass.offsetWidth;
+  const h = glass.offsetHeight;
+  const rim = 9;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <linearGradient id="x"><stop stop-color="#000"/><stop offset="1" stop-color="#f00"/></linearGradient>
+    <linearGradient id="y" x2="0" y2="1"><stop stop-color="#000"/><stop offset="1" stop-color="#00f"/></linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="6"/></filter>
+    <rect width="${w}" height="${h}" fill="url(#x)"/>
+    <rect width="${w}" height="${h}" fill="url(#y)" style="mix-blend-mode:screen"/>
+    <rect x="${rim}" y="${rim}" width="${Math.max(0, w - rim * 2)}" height="${Math.max(0, h - rim * 2)}" rx="16" fill="#808080" filter="url(#soft)"/>
+  </svg>`;
+  const map = document.getElementById("glass-map");
+  map.setAttribute("href", `data:image/svg+xml,${encodeURIComponent(svg)}`);
+  map.setAttribute("width", w);
+  map.setAttribute("height", h);
+}
+
+function resetDockHover() {
+  cancelAnimationFrame(dockHover.frame);
+  Object.assign(dockHover, { over: false, item: null, amount: 0, frame: 0 });
+  document.getElementById("dock-glass").style.transform = "";
+  placeDockTip();
+}
+
+// Grows icons near the cursor and pushes the others aside, keeping whatever is
+// under the cursor in place so nothing slips away as you reach for it.
+function magnifyDock() {
+  const items = [...document.getElementById("dock-items").children];
+  const sizes = items.map((el) => {
+    const left = el.offsetLeft;
+    const width = el.offsetWidth;
+    const distance = Math.min(1, Math.abs(dockHover.x - left - width / 2) / DOCK_REACH);
+    const scale = 1 + (DOCK_ZOOM - 1) * dockHover.amount * Math.cos(distance * Math.PI / 2) ** 2;
+    return { el, left, width, scale };
+  });
+
+  let grown = 0;      // extra width added so far
+  let underCursor = 0; // extra width to the left of the cursor
+  sizes.forEach((item) => {
+    item.offset = grown;
+    const extra = item.width * (item.scale - 1);
+    underCursor += extra * Math.min(1, Math.max(0, (dockHover.x - item.left) / item.width));
+    grown += extra;
+  });
+
+  sizes.forEach(({ el, offset, scale }) => {
+    el.style.transform = dockHover.amount ? `translateX(${offset - underCursor}px) scale(${scale})` : "";
+  });
+  const glass = document.getElementById("dock-glass");
+  const stretch = 1 + grown / glass.offsetWidth;
+  glass.style.transform = `translateX(${-underCursor}px) scaleX(${stretch})`;
+}
+
+let tippedItem = null;
+
+function placeDockTip() {
+  const tip = document.getElementById("dock-tip");
+  const item = dockHover.item;
+
+  if (item !== tippedItem) {
+    tippedItem = item;
+    tip.hidden = !item;
+    tip.textContent = item ? item.getAttribute("aria-label") : "";
+    if (item?.dataset.key) {
+      const key = document.createElement("kbd");
+      key.textContent = item.dataset.key;
+      tip.appendChild(key);
+    }
   }
-  if (isFull()) {
-    const plus = createPlusButton("Show all bookmarks", () => openBookmarks(folders));
-    dock.appendChild(plus);
-    while (isFull() && plus.previousElementSibling) plus.previousElementSibling.remove();
+  if (!item) return;
+
+  const box = item.getBoundingClientRect();
+  const width = tip.offsetWidth;
+  const left = Math.min(innerWidth - width - 12, Math.max(12, box.left + (box.width - width) / 2));
+  tip.style.transform = `translate(${left}px, ${box.top - tip.offsetHeight - 12}px)`;
+}
+
+function animateDock(now) {
+  const elapsed = Math.min(50, now - dockHover.last);
+  const target = dockHover.over ? 1 : 0;
+  dockHover.last = now;
+  dockHover.amount += (target - dockHover.amount) * (1 - Math.exp(-elapsed / 90));
+  dockHover.x += (dockHover.cursor - dockHover.x) * (1 - Math.exp(-elapsed / 60));
+
+  const settled = Math.abs(target - dockHover.amount) < 0.004
+    && Math.abs(dockHover.cursor - dockHover.x) < 0.2;
+  if (settled) {
+    dockHover.amount = target;
+    dockHover.x = dockHover.cursor;
   }
+
+  magnifyDock();
+  placeDockTip();
+  dockHover.frame = settled ? 0 : requestAnimationFrame(animateDock);
+}
+
+function updateDock() {
+  if (dockHover.frame) return;
+  dockHover.last = performance.now();
+  dockHover.frame = requestAnimationFrame(animateDock);
+}
+
+function initDock() {
+  const dock = document.getElementById("dock");
+  const row = document.getElementById("dock-items");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+  dock.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    dockHover.cursor = e.clientX - row.getBoundingClientRect().left;
+    if (dockHover.amount < 0.05) dockHover.x = dockHover.cursor; // start where the cursor came in
+    dockHover.over = !calm.matches;
+    dockHover.item = e.target.closest(".dock-item");
+    updateDock();
+  });
+  dock.addEventListener("pointerleave", () => {
+    dockHover.over = false;
+    dockHover.item = null;
+    updateDock();
+  });
+  dock.addEventListener("focusin", (e) => {
+    if (!e.target.matches(":focus-visible")) return;
+    dockHover.item = e.target;
+    updateDock();
+  });
+  dock.addEventListener("focusout", () => {
+    dockHover.item = null;
+    updateDock();
+  });
+  window.addEventListener("resize", renderDock);
 }
 
 // ---------------------------------------------------------------
@@ -628,7 +863,7 @@ async function init() {
   await renderDock();
   renderGithub();
   pickBackground();
-  window.addEventListener("resize", renderDock);
+  initDock();
   initKeyboard();
   initBookmarkPanel();
 
