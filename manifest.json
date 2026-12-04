@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "DevTab — New Tab for Coders",
+  "version": "1.0.0",
+  "description": "A minimal, terminal-inspired new tab page: rotating Unsplash wallpapers, a clock, your GitHub contribution graph, and a keyboard-driven quick-access dock.",
+  "chrome_url_overrides": {
+    "newtab": "newtab.html"
+  },
+  "permissions": ["storage", "bookmarks"],
+  "host_permissions": [
+    "https://api.unsplash.com/*",
+    "https://github-contributions-api.jogruber.de/*",
+    "https://www.google.com/s2/favicons*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

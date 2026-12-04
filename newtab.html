@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>New Tab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <div id="bg-layer"></div>
+  <div id="scrim"></div>
+
+  <main id="app">
+
+    <!-- top bar -->
+    <header class="topbar">
+      <button id="settings-btn" class="icon-btn" title="Settings" aria-label="Open settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+
+      <div id="date-line" class="mono dim"></div>
+    </header>
+
+    <!-- mail quick-access -->
+    <section class="mail-bar mono">
+      <a class="mail-btn" href="https://mail.google.com/mail/u/0/#inbox" title="Personal mail">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.5" y="5" width="19" height="14" rx="2.2"></rect>
+          <path d="M3.5 6.5 12 13l8.5-6.5"></path>
+        </svg>
+        <span>personal</span>
+      </a>
+      <a class="mail-btn" href="https://mail.google.com/mail/u/1/#inbox" title="College mail">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.5" y="5" width="19" height="14" rx="2.2"></rect>
+          <path d="M3.5 6.5 12 13l8.5-6.5"></path>
+        </svg>
+        <span>college</span>
+      </a>
+    </section>
+
+    <!-- greeting + clock -->
+    <section class="hero">
+      <div id="greeting" class="mono accent">&gt; loading_</div>
+      <div id="clock" class="clock"></div>
+      <div id="ai-dock" class="dock dock-lg dock-icons-only"></div>
+    </section>
+
+    <!-- github heatmap card -->
+    <section id="gh-card" class="panel gh-panel" hidden>
+      <div class="panel-head mono dim">
+        <span id="gh-username-label"></span>
+        <span id="gh-total"></span>
+      </div>
+      <div id="gh-grid-wrap" class="gh-grid-wrap">
+        <div id="gh-grid" class="gh-grid"></div>
+      </div>
+    </section>
+
+    <!-- quick access dock -->
+    <footer class="dock-wrap">
+      <div class="dock-row">
+        <span class="dock-tag mono dim">~/sites</span>
+        <div id="dock" class="dock mono"></div>
+      </div>
+    </footer>
+
+    <!-- photo credit -->
+    <a id="photo-credit" class="photo-credit mono dim" href="#" target="_blank" rel="noopener" hidden></a>
+
+  </main>
+
+  <!-- settings / onboarding modal -->
+  <div id="modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal mono" role="dialog" aria-label="Settings">
+      <div class="modal-head">
+        <span class="accent">&gt; settings</span>
+        <button id="modal-close" class="icon-btn" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <label class="field">
+          <span>your name</span>
+          <input id="input-name" type="text" placeholder="asha" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>github username</span>
+          <input id="input-github" type="text" placeholder="octocat" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>unsplash access key</span>
+          <input id="input-unsplash" type="text" placeholder="paste your Access Key" autocomplete="off" />
+          <a class="hint-link" href="https://unsplash.com/oauth/applications" target="_blank" rel="noopener">get a free key →</a>
+        </label>
+
+        <label class="field">
+          <span>wallpaper search terms (comma separated)</span>
+          <input id="input-query" type="text" placeholder="minimal, dark, texture" autocomplete="off" />
+        </label>
+
+        <div class="field">
+          <span>quick access links</span>
+          <label class="checkbox-row mono">
+            <input type="checkbox" id="input-sync-bookmarks" />
+            <span>sync ~/sites with my bookmarks bar</span>
+          </label>
+          <p id="sync-note" class="hint-note mono dim" hidden>
+            pulling live from your browser's Bookmarks Bar — showing up to 9. add/remove bookmarks there to update this.
+          </p>
+          <div id="manual-links-block">
+            <div id="link-list" class="link-list"></div>
+            <div class="link-add-row">
+              <input id="input-link-name" type="text" placeholder="name" />
+              <input id="input-link-url" type="text" placeholder="https://..." />
+              <button id="add-link-btn" class="btn-small">add</button>
+            </div>
+          </div>
+        </div>
+
+        <button id="save-settings" class="btn-primary mono">save_</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
