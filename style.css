@@ -41,6 +41,19 @@ html, body {
 }
 #bg-layer.loaded { opacity: 1; }
 
+#bg-video {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+  /* pushed right so the clock stays readable, and warmed so dimming does not turn the gold green */
+  filter: brightness(0.8) saturate(1.5) hue-rotate(-14deg);
+  transform: scale(1.35);
+  transform-origin: 0 50%;
+}
+
 #scrim {
   position: fixed;
   inset: 0;
@@ -365,7 +378,7 @@ html, body {
   color: var(--paper-dim);
 }
 
-.field input {
+.field input, .field select {
   font-family: var(--mono);
   font-size: 13px;
   color: var(--paper);

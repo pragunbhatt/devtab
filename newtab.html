@@ -10,6 +10,7 @@
 <body>
 
   <div id="bg-layer"></div>
+  <video id="bg-video" muted loop playsinline hidden></video>
   <div id="scrim"></div>
 
   <main id="app">
@@ -99,6 +100,14 @@
         <label class="field">
           <span>github username</span>
           <input id="input-github" type="text" placeholder="octocat" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>background</span>
+          <select id="input-background">
+            <option value="animation">animated loop</option>
+            <option value="photos">unsplash photos</option>
+          </select>
         </label>
 
         <label class="field">

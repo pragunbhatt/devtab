@@ -10,6 +10,7 @@ const defaultSettings = {
   github: "",
   unsplashKey: "",
   query: "minimal, dark, texture",
+  background: "animation",
   syncBookmarks: false,
   links: [
     { name: "GitHub", url: "https://github.com" },
@@ -150,6 +151,26 @@ async function refreshPhotoPool() {
   const cache = { photos, query, fetchedAt: Date.now(), lastIndex: -1 };
   await setPhotoCache(cache);
   return cache;
+}
+
+function showBackground(options) {
+  const video = document.getElementById("bg-video");
+  if (settings.background === "photos") {
+    video.pause();
+    video.hidden = true;
+    pickBackground(options);
+    return;
+  }
+
+  document.getElementById("photo-credit").hidden = true;
+  video.hidden = false;
+  // background.mp4 isn't in git, so a fresh copy of the extension may not have it
+  video.onerror = () => {
+    video.hidden = true;
+    pickBackground(options);
+  };
+  video.src = "background.mp4";
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) video.play().catch(() => {});
 }
 
 function showPlainBackground() {
@@ -774,6 +795,7 @@ function openModal() {
   document.getElementById("input-github").value = settings.github;
   document.getElementById("input-unsplash").value = settings.unsplashKey;
   document.getElementById("input-query").value = settings.query;
+  document.getElementById("input-background").value = settings.background;
   document.getElementById("input-sync-bookmarks").checked = settings.syncBookmarks;
   renderLinkList();
   updateSyncVisibility();
@@ -801,6 +823,9 @@ async function handleSave() {
   const queryChanged = newQuery !== settings.query;
   settings.query = newQuery;
   settings.syncBookmarks = document.getElementById("input-sync-bookmarks").checked;
+  const newBackground = document.getElementById("input-background").value;
+  const backgroundChanged = newBackground !== settings.background;
+  settings.background = newBackground;
 
   await saveSettings(settings);
   closeModal();
@@ -808,8 +833,8 @@ async function handleSave() {
   await renderDock();
   renderGithub();
 
-  if (keyChanged || queryChanged) {
-    pickBackground({ waitForFresh: true });
+  if (keyChanged || queryChanged || backgroundChanged) {
+    showBackground({ waitForFresh: keyChanged || queryChanged });
   }
 }
 
@@ -862,7 +887,7 @@ async function init() {
 
   await renderDock();
   renderGithub();
-  pickBackground();
+  showBackground();
   initDock();
   initKeyboard();
   initBookmarkPanel();
