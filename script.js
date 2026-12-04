@@ -305,28 +305,12 @@ async function renderGithub() {
 // ---------------------------------------------------------------
 // quick access dock
 // ---------------------------------------------------------------
-const DOCK_SIZE = 9;
-
-// The browser's own saved icon, so bookmarked sites aren't sent to an icon service.
 function faviconFor(url) {
-  const icon = new URL(chrome.runtime.getURL("/_favicon/"));
-  icon.searchParams.set("pageUrl", url);
-  icon.searchParams.set("size", "64");
-  return icon.href;
-}
-
-function youtubeId(link) {
   try {
-    const url = new URL(link);
-    const host = url.hostname.replace(/^(www|m|music)\./, "");
-    let id = null;
-    if (host === "youtu.be") id = url.pathname.slice(1);
-    if (host === "youtube.com") {
-      id = url.searchParams.get("v") || url.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1];
-    }
-    return /^[\w-]{11}$/.test(id || "") ? id : null;
+    const domain = new URL(url).hostname;
+    return `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
   } catch {
-    return null;
+    return "";
   }
 }
 
@@ -334,25 +318,7 @@ function createLinkIcon(link) {
   const img = document.createElement("img");
   img.alt = "";
   img.loading = "lazy";
-
-  const useFavicon = () => {
-    img.onload = img.onerror = null;
-    img.classList.remove("thumb");
-    img.src = link.icon || faviconFor(link.url);
-  };
-
-  const videoId = youtubeId(link.url);
-  if (!videoId) {
-    useFavicon();
-    return img;
-  }
-
-  img.classList.add("thumb");
-  img.referrerPolicy = "no-referrer";
-  img.onerror = useFavicon;
-  // deleted videos return a small 120px grey placeholder instead of an error
-  img.onload = () => { if (img.naturalWidth <= 120) useFavicon(); };
-  img.src = `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+  img.src = faviconFor(link.url);
   return img;
 }
 
@@ -370,15 +336,6 @@ function createLink(link, className) {
   }
   return a;
 }
-
-const AI_LINKS = [
-  { name: "Gemini", url: "https://gemini.google.com" },
-  { name: "Claude", url: "https://claude.ai" },
-  { name: "ChatGPT", url: "https://chat.openai.com" }
-].map((link) => ({
-  ...link,
-  icon: `https://www.google.com/s2/favicons?domain=${new URL(link.url).hostname}&sz=64`
-}));
 
 // ---------------------------------------------------------------
 // bookmarks bar sync
@@ -413,64 +370,57 @@ function collectFolders(folder, path = []) {
   return links.length ? [{ title: here.join(" / "), links }, ...nested] : nested;
 }
 
-async function getBookmarks() {
-  if (!chrome.bookmarks) return { bar: [], folders: [] };
+async function getBookmarkFolders() {
+  if (!chrome.bookmarks) return [];
   const [root] = await chrome.bookmarks.getTree();
   const bar = findBookmarksBarFolder(root.children);
   const ordered = [bar, ...(root.children || []).filter((n) => n !== bar)].filter(Boolean);
-  return { bar: bookmarkLinks(bar), folders: ordered.flatMap((n) => collectFolders(n)) };
+  return ordered.flatMap((n) => collectFolders(n));
 }
 
-function renderLinksRow(container, links) {
-  container.innerHTML = "";
-  links.forEach((link) => {
-    const a = createLink(link, "dock-item");
+function createDockItem(link, index) {
+  const a = createLink(link, "dock-item");
+  if (index < 9) a.dataset.key = index + 1;
 
-    const label = document.createElement("span");
-    label.className = "dock-label";
-    label.textContent = link.name;
+  const label = document.createElement("span");
+  label.className = "dock-label";
+  label.textContent = link.name;
 
-    a.append(createLinkIcon(link), label);
-    container.appendChild(a);
-  });
+  a.append(createLinkIcon(link), label);
+  return a;
+}
+
+function createPlusButton(title, onClick) {
+  const btn = document.createElement("button");
+  btn.className = "dock-add";
+  btn.title = title;
+  btn.setAttribute("aria-label", title);
+  btn.textContent = "+";
+  btn.addEventListener("click", onClick);
+  return btn;
 }
 
 async function renderDock() {
   const dock = document.getElementById("dock");
+  const folders = settings.syncBookmarks ? await getBookmarkFolders() : [];
 
-  let links = settings.links;
-  let folders = [];
-  if (settings.syncBookmarks) {
-    const bookmarks = await getBookmarks();
-    folders = bookmarks.folders;
-    if (bookmarks.bar.length) links = bookmarks.bar;
-  }
-
-  const shown = links.slice(0, DOCK_SIZE);
-  renderLinksRow(dock, shown);
-  dock.querySelectorAll(".dock-item").forEach((item, i) => {
-    item.dataset.key = i + 1;
-  });
-
-  if (!settings.syncBookmarks) {
-    const addBtn = document.createElement("button");
-    addBtn.className = "dock-add";
-    addBtn.title = "Add a site";
-    addBtn.textContent = "+";
-    addBtn.addEventListener("click", openModal);
-    dock.appendChild(addBtn);
+  if (!folders.length) {
+    dock.replaceChildren(...settings.links.map(createDockItem));
+    if (!settings.syncBookmarks) dock.appendChild(createPlusButton("Add a site", openModal));
     return;
   }
 
-  const total = folders.reduce((sum, f) => sum + f.links.length, 0);
-  const hiddenCount = links === settings.links ? total : total - shown.length;
-  if (hiddenCount > 0) {
-    const moreBtn = document.createElement("button");
-    moreBtn.className = "dock-more mono";
-    moreBtn.title = "Show all bookmarks";
-    moreBtn.textContent = `+${hiddenCount} more`;
-    moreBtn.addEventListener("click", () => openBookmarks(folders));
-    dock.appendChild(moreBtn);
+  // add bookmarks until the row is full, then make room for the + button
+  const links = folders.flatMap((f) => f.links);
+  const isFull = () => dock.scrollWidth > dock.clientWidth;
+  dock.replaceChildren();
+  for (let i = 0; i < links.length && !isFull(); i++) {
+    dock.appendChild(createDockItem(links[i], i));
+  }
+  if (isFull()) {
+    const plus = createPlusButton("Show all bookmarks", () => openBookmarks(folders));
+    dock.appendChild(plus);
+    while (isFull() && plus.previousElementSibling) plus.previousElementSibling.remove();
   }
 }
 
@@ -560,10 +510,6 @@ function initBookmarkPanel() {
   document.getElementById("bookmarks-backdrop").addEventListener("click", (e) => {
     if (e.target.id === "bookmarks-backdrop") closeBookmarks();
   });
-}
-
-function renderAiDock() {
-  renderLinksRow(document.getElementById("ai-dock"), AI_LINKS);
 }
 
 // ---------------------------------------------------------------
@@ -680,9 +626,9 @@ async function init() {
   setInterval(renderClock, 1000);
 
   await renderDock();
-  renderAiDock();
   renderGithub();
   pickBackground();
+  window.addEventListener("resize", renderDock);
   initKeyboard();
   initBookmarkPanel();
 
