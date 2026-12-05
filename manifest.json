@@ -1,14 +1,19 @@
 {
   "manifest_version": 3,
   "name": "DevTab",
-  "version": "1.0.0",
-  "description": "A new tab page with your bookmarks in a glass dock, your GitHub activity, and a clock.",
+  "version": "1.1.0",
+  "description": "A developer new tab: dev-shortcut search, GitHub streak and repos, a focus timer, and your bookmarks in a glass dock.",
   "chrome_url_overrides": {
     "newtab": "newtab.html"
   },
-  "permissions": ["storage", "bookmarks"],
+  "permissions": [
+    "storage",
+    "bookmarks",
+    "search"
+  ],
   "host_permissions": [
     "https://api.unsplash.com/*",
+    "https://api.github.com/*",
     "https://github-contributions-api.jogruber.de/*",
     "https://www.google.com/s2/favicons*",
     "https://*.gstatic.com/faviconV2*"

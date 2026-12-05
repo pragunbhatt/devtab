@@ -1,0 +1,16 @@
+/* Bundled so new tabs draw instantly, work offline and make no outside requests.
+   Both fonts are under the SIL Open Font License; see the OFL files here. */
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("jetbrains-mono-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("space-grotesk-latin.woff2") format("woff2");
+}

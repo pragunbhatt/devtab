@@ -5,12 +5,33 @@ const PHOTO_POOL_TTL_MS = 60 * 60 * 1000; // refresh the pool at most once an ho
 const GITHUB_CACHE_KEY = "devtabGithubCache";
 const GITHUB_TTL_MS = 30 * 60 * 1000;
 
+const VERSION = chrome.runtime?.getManifest?.().version || "dev";
+
+// Shown once under the settings button after an update. Newest first.
+const WHATS_NEW = {
+  "1.1.0": [
+    "a search bar that knows dev shortcuts: gh, mdn, npm, so, yt, pypi. press / to jump to it",
+    "focus mode with a pomodoro timer. press F",
+    "light mode, five accent colours and four built-in gradients",
+    "pick a 12-hour or 24-hour clock",
+    "watch up to 3 repos: open PRs, issues and the latest CI run",
+    "a scratchpad, your GitHub streak and this week vs last week",
+    "share your setup as a code, and import other people's"
+  ]
+};
+
 const defaultSettings = {
   name: "",
   github: "",
   unsplashKey: "",
   query: "minimal, dark, texture",
   background: "animation",
+  mode: "dark",
+  accent: "amber",
+  clock: "auto",
+  showMail: true,
+  showNotes: false,
+  repos: [],
   syncBookmarks: true,
   links: [
     { name: "GitHub", url: "https://github.com" },
@@ -113,15 +134,68 @@ function startGreetingLoop() {
   tick();
 }
 
+// "auto" follows the computer's own setting
+function clockFormat(choice = settings.clock) {
+  if (choice === "12") return { hour: "numeric", minute: "2-digit", hour12: true };
+  if (choice === "24") return { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+  return { hour: "2-digit", minute: "2-digit" };
+}
+
 function renderClock() {
   const now = new Date();
   const clockEl = document.getElementById("clock");
-  clockEl.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  clockEl.textContent = now.toLocaleTimeString([], clockFormat());
 
   const dateEl = document.getElementById("date-line");
   dateEl.textContent = now.toLocaleDateString([], {
     weekday: "long", month: "short", day: "numeric"
   });
+}
+
+// ---------------------------------------------------------------
+// theme: dark/light and accent colour
+// ---------------------------------------------------------------
+// Light mode gets a deeper shade of each accent so text on a pale page stays readable.
+const ACCENTS = {
+  amber:  { dark: ["#e8a23d", "#b97f2e"], light: ["#9a5b06", "#7d4a05"] },
+  mint:   { dark: ["#5fd3a5", "#3fa47c"], light: ["#1d7a55", "#165f42"] },
+  sky:    { dark: ["#6cb6ff", "#4a8acb"], light: ["#1f63b0", "#184f8c"] },
+  rose:   { dark: ["#ff7a90", "#cc5c6e"], light: ["#b4304a", "#92263c"] },
+  violet: { dark: ["#b392f0", "#8b6fc4"], light: ["#6a43b8", "#563696"] }
+};
+
+function applyTheme(mode = settings.mode, accent = settings.accent) {
+  const root = document.documentElement;
+  const light = mode === "light";
+  const [main, dim] = (ACCENTS[accent] || ACCENTS.amber)[light ? "light" : "dark"];
+  root.dataset.mode = light ? "light" : "dark";
+  root.style.setProperty("--amber", main);
+  root.style.setProperty("--amber-dim", dim);
+}
+
+// ---------------------------------------------------------------
+// background: built-in gradients
+// ---------------------------------------------------------------
+const GRADIENTS = {
+  "gradient-dusk": "radial-gradient(ellipse at 20% 10%, #87509e 0%, transparent 55%), radial-gradient(ellipse at 85% 90%, #d07a55 0%, transparent 50%), linear-gradient(160deg, #1f1830, #120d17)",
+  "gradient-ocean": "radial-gradient(ellipse at 80% 15%, #2a8fad 0%, transparent 55%), radial-gradient(ellipse at 10% 95%, #2f5cc0 0%, transparent 55%), linear-gradient(170deg, #0b1d2b, #070f18)",
+  "gradient-forest": "radial-gradient(ellipse at 25% 85%, #43935a 0%, transparent 55%), radial-gradient(ellipse at 90% 10%, #94a53e 0%, transparent 45%), linear-gradient(170deg, #11201a, #090f0c)",
+  "gradient-graphite": "radial-gradient(ellipse at 50% 0%, #565b60 0%, transparent 60%), linear-gradient(180deg, #1a1c1e, #0c0d0e)"
+};
+const LIGHT_GRADIENTS = {
+  "gradient-dusk": "radial-gradient(ellipse at 20% 10%, #dcb0ea 0%, transparent 55%), radial-gradient(ellipse at 85% 90%, #f2b48a 0%, transparent 50%), linear-gradient(160deg, #f6eef4, #efe7e2)",
+  "gradient-ocean": "radial-gradient(ellipse at 80% 15%, #9fd6e3 0%, transparent 55%), radial-gradient(ellipse at 10% 95%, #a9bff0 0%, transparent 55%), linear-gradient(170deg, #eef4f7, #e6edf3)",
+  "gradient-forest": "radial-gradient(ellipse at 25% 85%, #b5dcab 0%, transparent 55%), radial-gradient(ellipse at 90% 10%, #dbe3a6 0%, transparent 45%), linear-gradient(170deg, #f1f4ec, #e8ece4)",
+  "gradient-graphite": "radial-gradient(ellipse at 50% 0%, #ffffff 0%, transparent 60%), linear-gradient(180deg, #ecedee, #dfe0e2)"
+};
+const BACKGROUNDS = ["animation", "photos", ...Object.keys(GRADIENTS)];
+
+function showGradient(name) {
+  const layer = document.getElementById("bg-layer");
+  const set = settings.mode === "light" ? LIGHT_GRADIENTS : GRADIENTS;
+  layer.style.backgroundImage = set[name] || set["gradient-graphite"];
+  layer.classList.add("loaded");
+  document.getElementById("photo-credit").hidden = true;
 }
 
 // ---------------------------------------------------------------
@@ -155,6 +229,13 @@ async function refreshPhotoPool() {
 
 function showBackground(options) {
   const video = document.getElementById("bg-video");
+  document.documentElement.dataset.bg = settings.background === "animation" ? "video" : "image";
+  if (GRADIENTS[settings.background]) {
+    video.pause();
+    video.hidden = true;
+    showGradient(settings.background);
+    return;
+  }
   if (settings.background === "photos") {
     video.pause();
     video.hidden = true;
@@ -295,11 +376,64 @@ function drawGithub(user, days) {
   const total = days.reduce((sum, d) => sum + d.count, 0);
   document.getElementById("gh-total").textContent = `${total} in the last year`;
 
+  const { current, longest } = contributionStreaks(days);
+  const streakEl = document.getElementById("gh-streak");
+  streakEl.textContent = current ? `${current}-day streak` : "no streak yet";
+  streakEl.title = `longest streak this year: ${longest} day${longest === 1 ? "" : "s"}`;
+
+  const { thisWeek, lastWeek } = weeklyTotals(days);
+  const week = document.getElementById("gh-week");
+  week.replaceChildren(`last 7 days: ${thisWeek} · the 7 before: ${lastWeek}`);
+  if (thisWeek !== lastWeek) {
+    const change = document.createElement("span");
+    const up = thisWeek > lastWeek;
+    change.className = up ? "up" : "down";
+    change.textContent = lastWeek ? ` ${up ? "↑" : "↓"} ${Math.round(Math.abs(thisWeek - lastWeek) / lastWeek * 100)}%` : " ↑";
+    week.appendChild(change);
+  }
+
   document.getElementById("gh-card").hidden = false;
   requestAnimationFrame(() => {
     const wrap = document.getElementById("gh-grid-wrap");
     wrap.scrollLeft = wrap.scrollWidth;
   });
+}
+
+function localDateString(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// Current streak counts back from today; a quiet today doesn't break it yet,
+// since there's still time to commit.
+function contributionStreaks(days) {
+  const today = localDateString(new Date());
+  const past = days.filter((d) => d.date <= today).sort((a, b) => a.date.localeCompare(b.date));
+
+  let longest = 0, run = 0;
+  past.forEach((d) => {
+    run = d.count > 0 ? run + 1 : 0;
+    longest = Math.max(longest, run);
+  });
+
+  let current = 0;
+  let i = past.length - 1;
+  if (i >= 0 && past[i].date === today && past[i].count === 0) i--;
+  for (; i >= 0 && past[i].count > 0; i--) current++;
+
+  return { current, longest };
+}
+
+// Rolling weeks ending today, so the numbers don't reset every Monday.
+function weeklyTotals(days) {
+  const dayStart = (offset) => localDateString(new Date(Date.now() - offset * 864e5));
+  const today = dayStart(0), weekAgo = dayStart(7), twoWeeksAgo = dayStart(14);
+  let thisWeek = 0, lastWeek = 0;
+  days.forEach((d) => {
+    if (d.date > weekAgo && d.date <= today) thisWeek += d.count;
+    else if (d.date > twoWeeksAgo && d.date <= weekAgo) lastWeek += d.count;
+  });
+  return { thisWeek, lastWeek };
 }
 
 // Draws the saved heatmap first, then updates it if the copy is old.
@@ -791,6 +925,7 @@ function renderLinkList() {
     const btn = document.createElement("button");
     btn.className = "remove-link";
     btn.textContent = "\u2715";
+    btn.setAttribute("aria-label", `Remove ${link.name}`);
     btn.addEventListener("click", () => {
       settings.links.splice(i, 1);
       renderLinkList();
@@ -800,15 +935,60 @@ function renderLinkList() {
   });
 }
 
+let pendingAccent = "amber";
+let modalReturnFocus = null;
+
+function renderAccentPicker() {
+  const picker = document.getElementById("accent-picker");
+  const mode = document.getElementById("input-mode").value;
+  picker.replaceChildren(...Object.entries(ACCENTS).map(([name, shades]) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "accent-swatch";
+    btn.style.background = shades[mode === "light" ? "light" : "dark"][0];
+    btn.setAttribute("role", "radio");
+    btn.setAttribute("aria-checked", name === pendingAccent);
+    btn.setAttribute("aria-label", name);
+    btn.title = name;
+    btn.addEventListener("click", () => {
+      pendingAccent = name;
+      previewLook();
+    });
+    return btn;
+  }));
+}
+
+// try the look out while the settings are open; closing without saving undoes it
+function previewLook() {
+  applyTheme(document.getElementById("input-mode").value, pendingAccent);
+  renderAccentPicker();
+}
+
+function updatePhotoFields() {
+  document.getElementById("photo-fields").hidden = document.getElementById("input-background").value !== "photos";
+}
+
 function openModal() {
+  modalReturnFocus = document.activeElement;
   document.getElementById("input-name").value = settings.name;
   document.getElementById("input-github").value = settings.github;
   document.getElementById("input-unsplash").value = settings.unsplashKey;
   document.getElementById("input-query").value = settings.query;
   document.getElementById("input-background").value = settings.background;
+  document.getElementById("input-mode").value = settings.mode;
+  document.getElementById("input-clock").value = settings.clock;
+  document.getElementById("input-show-mail").checked = settings.showMail;
+  document.getElementById("input-show-notes").checked = settings.showNotes;
+  document.getElementById("input-repos").value = settings.repos.join(", ");
   document.getElementById("input-sync-bookmarks").checked = settings.syncBookmarks;
+  pendingAccent = settings.accent;
+  renderAccentPicker();
+  updatePhotoFields();
   renderLinkList();
   updateSyncVisibility();
+  showWhatsNewInSettings();
+  document.getElementById("input-setup-code").value = "";
+  document.getElementById("share-status").hidden = true;
   document.getElementById("modal-backdrop").hidden = false;
   document.getElementById("input-name").focus();
 }
@@ -820,7 +1000,12 @@ function updateSyncVisibility() {
 }
 
 function closeModal() {
-  document.getElementById("modal-backdrop").hidden = true;
+  const backdrop = document.getElementById("modal-backdrop");
+  if (backdrop.hidden) return;
+  backdrop.hidden = true;
+  applyTheme(); // drop an unsaved preview
+  modalReturnFocus?.focus?.();
+  maybeStartTour();
 }
 
 async function handleSave() {
@@ -834,12 +1019,24 @@ async function handleSave() {
   settings.query = newQuery;
   settings.syncBookmarks = document.getElementById("input-sync-bookmarks").checked;
   const newBackground = document.getElementById("input-background").value;
-  const backgroundChanged = newBackground !== settings.background;
+  const newMode = document.getElementById("input-mode").value;
+  const backgroundChanged = newBackground !== settings.background || newMode !== settings.mode;
   settings.background = newBackground;
+  settings.mode = newMode;
+  settings.accent = pendingAccent;
+  settings.clock = document.getElementById("input-clock").value;
+  settings.showMail = document.getElementById("input-show-mail").checked;
+  settings.showNotes = document.getElementById("input-show-notes").checked;
+  settings.repos = parseRepos(document.getElementById("input-repos").value);
 
   await saveSettings(settings);
   closeModal();
+  applyTheme();
   startGreetingLoop();
+  renderClock();
+  renderMail();
+  renderNotes();
+  renderRepos();
   await renderDock();
   renderGithub();
 
@@ -866,6 +1063,566 @@ function handleAddLink() {
 }
 
 // ---------------------------------------------------------------
+// command bar: web search, dev site shortcuts, and addresses
+// ---------------------------------------------------------------
+const COMMANDS = [
+  { key: "gh",   desc: "search GitHub",         home: "https://github.com",            search: (q) => `https://github.com/search?q=${q}&type=repositories` },
+  { key: "mdn",  desc: "search MDN Web Docs",   home: "https://developer.mozilla.org", search: (q) => `https://developer.mozilla.org/en-US/search?q=${q}` },
+  { key: "npm",  desc: "search npm packages",   home: "https://www.npmjs.com",         search: (q) => `https://www.npmjs.com/search?q=${q}` },
+  { key: "so",   desc: "search Stack Overflow", home: "https://stackoverflow.com",     search: (q) => `https://stackoverflow.com/search?q=${q}` },
+  { key: "yt",   desc: "search YouTube",        home: "https://www.youtube.com",       search: (q) => `https://www.youtube.com/results?search_query=${q}` },
+  { key: "pypi", desc: "search Python packages", home: "https://pypi.org",             search: (q) => `https://pypi.org/search/?q=${q}` }
+];
+const ADDRESS = /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]\S*)?$/i;
+
+// "node.js" or "package.json" is something to search for, not a website.
+const CODE_EXTENSIONS = /\.(js|mjs|cjs|jsx|ts|tsx|py|json|md|css|scss|html|rs|java|cpp|c|h|rb|php|sh|yml|yaml|toml|txt|lock|vue|svelte|kt|swift|dart|lua|sql|go)$/i;
+function looksLikeFileName(text) {
+  return !/^https?:\/\//i.test(text) && !/[/:?#]/.test(text) && CODE_EXTENSIONS.test(text);
+}
+
+// Works out what Enter would do with the text, without doing it.
+function parseCommand(raw) {
+  const text = raw.trim();
+  if (!text) return null;
+
+  const [first, ...rest] = text.split(/\s+/);
+  const command = COMMANDS.find((c) => c.key === first.toLowerCase());
+  if (command) {
+    const query = rest.join(" ");
+    return query
+      ? { kind: "command", command, query, url: command.search(encodeURIComponent(query)) }
+      : { kind: "home", command, url: command.home };
+  }
+
+  if (!/\s/.test(text) && ADDRESS.test(text) && !looksLikeFileName(text)) {
+    const local = /^(localhost|\d{1,3}(\.\d{1,3}){3})/i.test(text);
+    const url = /^https?:\/\//i.test(text) ? text : `${local ? "http" : "https"}://${text}`;
+    return { kind: "address", url };
+  }
+
+  return { kind: "search", query: text };
+}
+
+function go(action, newTab) {
+  if (action.kind === "search") {
+    // the browser's own search engine, whatever the user picked
+    if (chrome.search?.query) {
+      chrome.search.query({ text: action.query, disposition: newTab ? "NEW_TAB" : "CURRENT_TAB" });
+      return;
+    }
+    action = { url: `https://www.google.com/search?q=${encodeURIComponent(action.query)}` };
+  }
+  if (newTab) window.open(action.url, "_blank", "noopener");
+  else location.assign(action.url);
+}
+
+function renderCmdHint() {
+  const input = document.getElementById("cmd-input");
+  const hint = document.getElementById("cmd-hint");
+  const action = parseCommand(input.value);
+  hint.replaceChildren();
+  if (!action || document.activeElement !== input) return;
+
+  const strong = (text) => Object.assign(document.createElement("b"), { textContent: text });
+  if (action.kind === "command") hint.append(strong(action.command.key), ` ${action.command.desc} for “${action.query}”`);
+  else if (action.kind === "home") hint.append(strong(action.command.key), ` ${action.command.desc}, or press enter to open ${hostOf(action.command.home)}`);
+  else if (action.kind === "address") hint.append("open ", strong(hostOf(action.url) || action.url));
+  else hint.append("search the web");
+  hint.append(" · ctrl/⌘ enter for a new tab");
+}
+
+let menuIndex = -1;
+
+function menuMatches() {
+  const text = document.getElementById("cmd-input").value;
+  if (/\s/.test(text.trim()) || text !== text.trimStart()) return [];
+  const word = text.trim().toLowerCase();
+  return COMMANDS.filter((c) => c.key.startsWith(word) && c.key !== word);
+}
+
+function renderCmdMenu() {
+  const menu = document.getElementById("cmd-menu");
+  const input = document.getElementById("cmd-input");
+  const matches = document.activeElement === input ? menuMatches() : [];
+  menuIndex = Math.min(menuIndex, matches.length - 1);
+
+  menu.replaceChildren(...matches.map((c, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("aria-selected", i === menuIndex);
+    const name = Object.assign(document.createElement("span"), { className: "cmd-name", textContent: c.key });
+    const desc = Object.assign(document.createElement("span"), { className: "cmd-desc", textContent: c.desc });
+    btn.append(name, desc);
+    btn.addEventListener("mousedown", (e) => e.preventDefault()); // keep focus in the input
+    btn.addEventListener("click", () => pickCommand(c));
+    return btn;
+  }));
+  menu.hidden = !matches.length;
+}
+
+function pickCommand(command) {
+  const input = document.getElementById("cmd-input");
+  input.value = `${command.key} `;
+  input.focus();
+  menuIndex = -1;
+  renderCmdMenu();
+  renderCmdHint();
+}
+
+function initCommandBar() {
+  const form = document.getElementById("cmd-form");
+  const input = document.getElementById("cmd-input");
+  let newTab = false;
+
+  const refresh = () => { renderCmdMenu(); renderCmdHint(); };
+  input.addEventListener("input", () => { menuIndex = -1; refresh(); });
+  input.addEventListener("focus", refresh);
+  input.addEventListener("blur", refresh);
+
+  input.addEventListener("keydown", (e) => {
+    const matches = menuMatches();
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && matches.length) {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      menuIndex = (menuIndex + step + matches.length + 1) % (matches.length + 1) - 1;
+      renderCmdMenu();
+    } else if (e.key === "Tab" && matches.length && !e.shiftKey) {
+      e.preventDefault();
+      pickCommand(matches[Math.max(0, menuIndex)]);
+    } else if (e.key === "Enter" && menuIndex >= 0 && matches[menuIndex]) {
+      e.preventDefault();
+      pickCommand(matches[menuIndex]);
+    } else if (e.key === "Enter") {
+      newTab = e.metaKey || e.ctrlKey;
+    } else if (e.key === "Escape") {
+      input.value = "";
+      input.blur();
+    }
+  });
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const action = parseCommand(input.value);
+    if (!action) return;
+    go(action, newTab);
+    newTab = false;
+    if (action.kind !== "search" || !chrome.search) input.value = "";
+  });
+}
+
+// ---------------------------------------------------------------
+// repo watcher: open PRs, issues and the latest CI run
+// ---------------------------------------------------------------
+const REPO_CACHE_KEY = "devtabRepoCache";
+const REPO_TTL_MS = 15 * 60 * 1000; // GitHub allows 60 calls an hour without a login
+const MAX_REPOS = 3;
+
+function parseRepos(text) {
+  const repos = text.split(/[\s,]+/)
+    .map((r) => r.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$|\/+$/g, ""))
+    .filter((r) => /^[\w.-]+\/[\w.-]+$/.test(r));
+  return [...new Set(repos)].slice(0, MAX_REPOS);
+}
+
+async function githubJson(path) {
+  const res = await fetch(`https://api.github.com/${path}`, { headers: { Accept: "application/vnd.github+json" } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw Object.assign(new Error(`GitHub error ${res.status}`), { status: res.status });
+  return res.json();
+}
+
+async function fetchRepo(name) {
+  const [repo, pulls, runs] = await Promise.all([
+    githubJson(`repos/${name}`),
+    githubJson(`repos/${name}/pulls?state=open&per_page=100`),
+    githubJson(`repos/${name}/actions/runs?per_page=1`).catch(() => null)
+  ]);
+  if (!repo) return { name, missing: true };
+
+  const prs = pulls?.length ?? 0;
+  const run = runs?.workflow_runs?.[0];
+  let ci = "none";
+  if (run) ci = run.status !== "completed" ? "running" : run.conclusion === "success" ? "success" : run.conclusion === "failure" ? "failure" : "none";
+  return {
+    name: repo.full_name,
+    prs,
+    morePrs: prs >= 100,
+    issues: Math.max(0, repo.open_issues_count - prs),
+    openTotal: repo.open_issues_count,
+    ci,
+    ciName: run?.name || ""
+  };
+}
+
+function drawRepos(items, fetchedAt, note = "") {
+  const list = document.getElementById("repo-list");
+  list.replaceChildren(...items.map((r) => {
+    const li = document.createElement("li");
+    if (r.missing) {
+      li.className = "repo-error";
+      li.textContent = `${r.name}: not found, or private`;
+      return li;
+    }
+    const a = document.createElement("a");
+    a.href = `https://github.com/${r.name}/pulls`;
+    const dot = Object.assign(document.createElement("span"), { className: "ci-dot" });
+    dot.dataset.state = r.ci;
+    const ciText = { success: "passed", failure: "failed", running: "running", none: "no runs" }[r.ci];
+    dot.title = r.ciName ? `latest CI (${r.ciName}): ${ciText}` : `latest CI: ${ciText}`;
+    const name = Object.assign(document.createElement("span"), { className: "repo-name", textContent: r.name });
+    const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    // past 100 open PRs the split isn't known, so show GitHub's combined count
+    const statText = r.morePrs ? `${r.openTotal} open issues + PRs` : `${plural(r.prs, "PR")} · ${plural(r.issues, "issue")}`;
+    const stat = Object.assign(document.createElement("span"), { className: "repo-stat", textContent: statText });
+    a.setAttribute("aria-label", `${r.name}: ${stat.textContent}, CI ${ciText}`);
+    a.append(dot, name, stat);
+    li.appendChild(a);
+    return li;
+  }));
+
+  const time = new Date(fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  document.getElementById("repo-updated").textContent = note || `updated ${time}`;
+  document.getElementById("repo-card").hidden = false;
+}
+
+async function renderRepos() {
+  const card = document.getElementById("repo-card");
+  const repos = settings.repos;
+  if (!repos.length) { card.hidden = true; return; }
+
+  const key = repos.join(",");
+  const cache = (await chrome.storage.local.get(REPO_CACHE_KEY))[REPO_CACHE_KEY];
+  const saved = cache?.key === key ? cache : null;
+  if (saved) {
+    drawRepos(saved.items, saved.fetchedAt);
+    if (Date.now() - saved.fetchedAt < REPO_TTL_MS) return;
+  }
+
+  try {
+    const items = await Promise.all(repos.map(fetchRepo));
+    if (settings.repos.join(",") !== key) return; // changed while loading
+    const fetchedAt = Date.now();
+    drawRepos(items, fetchedAt);
+    chrome.storage.local.set({ [REPO_CACHE_KEY]: { key, items, fetchedAt } });
+  } catch (err) {
+    console.error("DevTab: repo fetch failed", err);
+    const note = err.status === 403 || err.status === 429 ? "github rate limit, trying later" : "couldn't reach github";
+    if (saved) drawRepos(saved.items, saved.fetchedAt, note);
+    else {
+      card.hidden = false;
+      document.getElementById("repo-list").replaceChildren(Object.assign(document.createElement("li"), { className: "repo-error", textContent: note }));
+      document.getElementById("repo-updated").textContent = "";
+    }
+  }
+}
+
+// ---------------------------------------------------------------
+// scratchpad
+// ---------------------------------------------------------------
+const NOTES_KEY = "devtabNotes";
+let notesTimer = null;
+
+async function renderNotes() {
+  const card = document.getElementById("notes-card");
+  card.hidden = !settings.showNotes;
+  if (!settings.showNotes) return;
+  const input = document.getElementById("notes-input");
+  if (document.activeElement !== input) {
+    input.value = (await chrome.storage.local.get(NOTES_KEY))[NOTES_KEY] || "";
+  }
+}
+
+function initNotes() {
+  const input = document.getElementById("notes-input");
+  const saved = document.getElementById("notes-saved");
+  input.addEventListener("input", () => {
+    saved.textContent = "…";
+    clearTimeout(notesTimer);
+    notesTimer = setTimeout(async () => {
+      await chrome.storage.local.set({ [NOTES_KEY]: input.value });
+      saved.textContent = "saved";
+    }, 400);
+  });
+}
+
+// ---------------------------------------------------------------
+// focus mode + pomodoro, shared by every open tab through storage
+// ---------------------------------------------------------------
+const FOCUS_KEY = "devtabFocus";
+const PHASES = { focus: 25 * 60 * 1000, break: 5 * 60 * 1000 };
+let focusState = { on: false, phase: "focus", endsAt: null, remaining: PHASES.focus };
+let focusTicker = null;
+
+function saveFocus(next) {
+  focusState = next;
+  chrome.storage.local.set({ [FOCUS_KEY]: next });
+  applyFocus();
+}
+
+function timeLeft() {
+  return focusState.endsAt ? Math.max(0, focusState.endsAt - Date.now()) : focusState.remaining;
+}
+
+function formatMs(ms) {
+  const total = Math.ceil(ms / 1000);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function tickFocus() {
+  if (focusState.endsAt && Date.now() >= focusState.endsAt) {
+    const phase = focusState.phase === "focus" ? "break" : "focus";
+    saveFocus({ ...focusState, phase, endsAt: null, remaining: PHASES[phase] });
+    document.title = phase === "break" ? "time for a break" : "back to it";
+    return;
+  }
+  const left = formatMs(timeLeft());
+  document.getElementById("timer-time").textContent = left;
+  document.getElementById("timer-phase").textContent = focusState.phase;
+  document.getElementById("timer-toggle").textContent = focusState.endsAt ? "pause" : "start";
+  if (focusState.on && focusState.endsAt) document.title = `${left} · ${focusState.phase}`;
+  else if (!focusState.on) document.title = "New Tab";
+}
+
+function applyFocus() {
+  document.body.classList.toggle("focus", focusState.on);
+  document.getElementById("focus-btn").setAttribute("aria-pressed", focusState.on);
+  document.getElementById("focus-timer").hidden = !focusState.on;
+  clearInterval(focusTicker);
+  tickFocus();
+  if (focusState.on) focusTicker = setInterval(tickFocus, 1000);
+}
+
+function toggleFocus() {
+  saveFocus({ ...focusState, on: !focusState.on });
+}
+
+function toggleTimer() {
+  if (focusState.endsAt) saveFocus({ ...focusState, endsAt: null, remaining: timeLeft() });
+  else saveFocus({ ...focusState, endsAt: Date.now() + focusState.remaining });
+}
+
+function resetTimer() {
+  saveFocus({ ...focusState, phase: "focus", endsAt: null, remaining: PHASES.focus });
+  document.title = "New Tab";
+}
+
+async function initFocus() {
+  const saved = (await chrome.storage.local.get(FOCUS_KEY))[FOCUS_KEY];
+  if (saved) focusState = { ...focusState, ...saved };
+  applyFocus();
+  document.getElementById("focus-btn").addEventListener("click", toggleFocus);
+  document.getElementById("timer-toggle").addEventListener("click", toggleTimer);
+  document.getElementById("timer-reset").addEventListener("click", resetTimer);
+}
+
+// another tab changed the timer or the notes
+function initStorageSync() {
+  chrome.storage.onChanged?.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (changes[FOCUS_KEY]?.newValue) {
+      focusState = changes[FOCUS_KEY].newValue;
+      applyFocus();
+    }
+    if (changes[NOTES_KEY] && document.activeElement !== document.getElementById("notes-input")) {
+      document.getElementById("notes-input").value = changes[NOTES_KEY].newValue || "";
+    }
+  });
+}
+
+// ---------------------------------------------------------------
+// first-run tips
+// ---------------------------------------------------------------
+const TOUR = [
+  "press <kbd>/</kbd> to search. start with <kbd>gh</kbd>, <kbd>mdn</kbd> or <kbd>npm</kbd> to search those sites instead.",
+  "<kbd>1</kbd> to <kbd>9</kbd> open the sites in your dock. new tabs start in the address bar, so click the page first.",
+  "press <kbd>F</kbd> for focus mode: just the clock and a 25 minute timer.",
+  "the gear has light mode, accent colours, widgets, and a code to share your setup with friends."
+];
+let tourStep = 0;
+
+function showTourStep() {
+  document.getElementById("tour-count").textContent = `tip ${tourStep + 1} of ${TOUR.length}`;
+  document.getElementById("tour-text").innerHTML = TOUR[tourStep]; // fixed strings above, never user text
+  document.getElementById("tour-next").textContent = tourStep === TOUR.length - 1 ? "done" : "next";
+}
+
+function startTour() {
+  tourStep = 0;
+  showTourStep();
+  document.getElementById("tour").hidden = false;
+}
+
+function endTour() {
+  document.getElementById("tour").hidden = true;
+  if (!settings.seenTour) {
+    settings.seenTour = true;
+    saveSettings(settings);
+  }
+}
+
+function maybeStartTour() {
+  if (!settings.seenTour && document.getElementById("modal-backdrop").hidden) startTour();
+}
+
+function initTour() {
+  document.getElementById("tour-next").addEventListener("click", () => {
+    if (tourStep >= TOUR.length - 1) return endTour();
+    tourStep++;
+    showTourStep();
+  });
+  document.getElementById("tour-skip").addEventListener("click", endTour);
+  document.getElementById("replay-tour").addEventListener("click", () => {
+    closeModal();
+    startTour();
+  });
+}
+
+// ---------------------------------------------------------------
+// what's new: a dot on the gear after an update
+// ---------------------------------------------------------------
+function hasNews() {
+  return Boolean(WHATS_NEW[VERSION]) && settings.lastSeenVersion !== VERSION;
+}
+
+function initWhatsNew() {
+  // a brand new install has nothing to catch up on
+  if (!settings.lastSeenVersion && !settings.seenSetup) {
+    settings.lastSeenVersion = VERSION;
+    saveSettings(settings);
+  }
+  document.getElementById("news-dot").hidden = !hasNews();
+}
+
+function showWhatsNewInSettings() {
+  const box = document.getElementById("whats-new");
+  if (!hasNews()) { box.hidden = true; return; }
+  document.getElementById("whats-new-list").replaceChildren(
+    ...WHATS_NEW[VERSION].map((line) => Object.assign(document.createElement("li"), { textContent: line }))
+  );
+  box.hidden = false;
+  settings.lastSeenVersion = VERSION;
+  saveSettings(settings);
+  document.getElementById("news-dot").hidden = true;
+}
+
+function renderMail() {
+  document.getElementById("mail-bar").hidden = !settings.showMail;
+}
+
+// ---------------------------------------------------------------
+// shareable setups: a code with the look and the dock, nothing private
+// ---------------------------------------------------------------
+const SETUP_PREFIX = "devtab1:";
+const MAX_LINKS = 9;
+
+function toBase64Url(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  bytes.forEach((b) => { binary += String.fromCharCode(b); });
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(code) {
+  const b64 = code.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+  return new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
+}
+
+// Reads what's in the form right now, so unsaved edits are shared too.
+function currentSetup() {
+  return {
+    background: document.getElementById("input-background").value,
+    mode: document.getElementById("input-mode").value,
+    accent: pendingAccent,
+    query: document.getElementById("input-query").value.trim() || defaultSettings.query,
+    syncBookmarks: document.getElementById("input-sync-bookmarks").checked,
+    links: settings.links.map(({ name, url }) => ({ name, url }))
+  };
+}
+
+function encodeSetup(setup) {
+  return SETUP_PREFIX + toBase64Url(JSON.stringify(setup));
+}
+
+// Codes come from strangers, so only take known fields with sane values.
+function decodeSetup(code) {
+  const trimmed = code.trim();
+  if (!trimmed.startsWith(SETUP_PREFIX)) throw new Error("that isn't a devtab setup code");
+
+  let raw;
+  try {
+    raw = JSON.parse(fromBase64Url(trimmed.slice(SETUP_PREFIX.length)));
+  } catch {
+    throw new Error("that code looks broken, copy it again");
+  }
+  if (!raw || typeof raw !== "object") throw new Error("that code looks broken, copy it again");
+
+  const setup = {};
+  if (BACKGROUNDS.includes(raw.background)) setup.background = raw.background;
+  if (raw.mode === "dark" || raw.mode === "light") setup.mode = raw.mode;
+  if (Object.hasOwn(ACCENTS, raw.accent)) setup.accent = raw.accent;
+  if (typeof raw.query === "string" && raw.query.trim()) setup.query = raw.query.trim().slice(0, 200);
+  if (typeof raw.syncBookmarks === "boolean") setup.syncBookmarks = raw.syncBookmarks;
+  if (Array.isArray(raw.links)) {
+    setup.links = raw.links
+      .filter((l) => l && typeof l.name === "string" && typeof l.url === "string")
+      .filter((l) => /^https?:\/\//i.test(l.url))
+      .slice(0, MAX_LINKS)
+      .map((l) => ({ name: l.name.trim().slice(0, 40) || hostOf(l.url), url: l.url.trim().slice(0, 500) }));
+  }
+  return setup;
+}
+
+function showShareStatus(message, isError = false) {
+  const el = document.getElementById("share-status");
+  el.textContent = message;
+  el.classList.toggle("error", isError);
+  el.hidden = false;
+}
+
+async function handleCopySetup() {
+  const code = encodeSetup(currentSetup());
+  try {
+    await navigator.clipboard.writeText(code);
+    showShareStatus("copied. paste it anywhere, friends import it here.");
+  } catch {
+    const input = document.getElementById("input-setup-code");
+    input.value = code;
+    input.select();
+    showShareStatus("couldn't reach the clipboard, the code is in the box below.");
+  }
+}
+
+function handleImportSetup() {
+  const input = document.getElementById("input-setup-code");
+  let setup;
+  try {
+    setup = decodeSetup(input.value);
+  } catch (err) {
+    showShareStatus(err.message, true);
+    return;
+  }
+
+  if (setup.background) document.getElementById("input-background").value = setup.background;
+  if (setup.mode) document.getElementById("input-mode").value = setup.mode;
+  if (setup.accent) pendingAccent = setup.accent;
+  previewLook();
+  updatePhotoFields();
+  if (setup.query) document.getElementById("input-query").value = setup.query;
+  if (setup.syncBookmarks !== undefined) document.getElementById("input-sync-bookmarks").checked = setup.syncBookmarks;
+  if (setup.links?.length) settings.links = setup.links;
+
+  renderLinkList();
+  updateSyncVisibility();
+  input.value = "";
+  const needsKey = setup.background === "photos" && !document.getElementById("input-unsplash").value.trim();
+  showShareStatus(needsKey
+    ? "setup loaded. it uses unsplash photos, so add your own key above, then save."
+    : "setup loaded. check it over, then hit save.");
+}
+
+// ---------------------------------------------------------------
 // keyboard: escape closes panels, 1-9 opens a dock site
 // ---------------------------------------------------------------
 function initKeyboard() {
@@ -875,14 +1632,37 @@ function initKeyboard() {
       if (e.key === "Escape") {
         closeModal();
         closeBookmarks();
+      } else if (e.key === "Tab") {
+        trapFocus(e, panelOpen);
       }
       return;
     }
+    if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-    if (/^[1-9]$/.test(e.key)) {
+
+    if (e.key === "/") {
+      e.preventDefault();
+      if (focusState.on) toggleFocus();
+      document.getElementById("cmd-input").focus();
+    } else if (e.key === "f" || e.key === "F") {
+      toggleFocus();
+    } else if (e.key === " " && focusState.on && e.target === document.body) {
+      e.preventDefault();
+      toggleTimer();
+    } else if (/^[1-9]$/.test(e.key) && !focusState.on) {
       document.querySelector(`#dock [data-key="${e.key}"]`)?.click();
     }
   });
+}
+
+// keeps Tab inside an open panel
+function trapFocus(e, panel) {
+  const items = [...panel.querySelectorAll("button, input, select, textarea, a[href]")]
+    .filter((el) => !el.disabled && el.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
 
 // ---------------------------------------------------------------
@@ -890,6 +1670,8 @@ function initKeyboard() {
 // ---------------------------------------------------------------
 async function init() {
   settings = await loadSettings();
+  applyTheme();
+  renderMail();
 
   startGreetingLoop();
   renderClock();
@@ -897,10 +1679,18 @@ async function init() {
 
   await renderDock();
   renderGithub();
+  renderRepos();
+  renderNotes();
   showBackground();
   initDock();
   initKeyboard();
   initBookmarkPanel();
+  initCommandBar();
+  initNotes();
+  initFocus();
+  initStorageSync();
+  initTour();
+  initWhatsNew();
 
   document.getElementById("settings-btn").addEventListener("click", openModal);
   document.getElementById("modal-close").addEventListener("click", closeModal);
@@ -909,13 +1699,22 @@ async function init() {
   });
   document.getElementById("save-settings").addEventListener("click", handleSave);
   document.getElementById("add-link-btn").addEventListener("click", handleAddLink);
+  document.getElementById("copy-setup-btn").addEventListener("click", handleCopySetup);
+  document.getElementById("import-setup-btn").addEventListener("click", handleImportSetup);
+  document.getElementById("input-setup-code").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) handleImportSetup();
+  });
   document.getElementById("input-sync-bookmarks").addEventListener("change", updateSyncVisibility);
+  document.getElementById("input-mode").addEventListener("change", previewLook);
+  document.getElementById("input-background").addEventListener("change", updatePhotoFields);
 
   // ask for a name once, on the first new tab
   if (!settings.name && !settings.seenSetup) {
     settings.seenSetup = true;
     saveSettings(settings);
     openModal();
+  } else {
+    maybeStartTour();
   }
 }
 
